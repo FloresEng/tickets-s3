@@ -48,15 +48,29 @@ al iniciar la aplicación. También puedes crearla manualmente ejecutando
 Todas las llamadas requieren un JWT válido.
 
 1. Envía `POST http://localhost:8082/api/tickets/generar` con
-   `eventoId`, `usuarioId`, `titular`, `precio` y `tipoOperacion=COMPRAR`.
+   `eventoId`, `usuarioId`, `titular`, `precio` y `tipoOperacion=RESERVAR`.
    Usa `x-www-form-urlencoded` o parámetros de consulta. La respuesta incluye
-   el ID del ticket generado.
-2. Envía `POST http://localhost:8082/api/boletas/enviar/{ticketId}`, usando el
-   ID recibido en el paso anterior. Responde `202 Accepted` con el resumen
-   encolado. Este endpoint solo acepta tickets vendidos.
-3. Envía `POST http://localhost:8082/api/boletas/guardar`, sin cuerpo.
+   el ID del ticket reservado.
+2. Cambia la reserva a venta con `PUT http://localhost:8082/api/tickets/{id}`
+   y este cuerpo JSON:
+
+   ```json
+   {
+     "titular": "Ana",
+     "precio": 12500,
+     "estado": "VENDIDO"
+   }
+   ```
+
+   El endpoint guarda el estado y regenera el PDF del ticket con los datos
+   actualizados. También puedes iniciar el flujo generando directamente con
+   `tipoOperacion=COMPRAR`.
+3. Envía `POST http://localhost:8082/api/boletas/enviar/{ticketId}`, usando el
+   ID del ticket vendido. Responde `202 Accepted` con el resumen encolado. Este
+   endpoint solo acepta tickets vendidos.
+4. Envía `POST http://localhost:8082/api/boletas/guardar`, sin cuerpo.
    Responde `200` con la boleta guardada o `204 No Content` si la cola está vacía.
-4. Comprueba el registro en MySQL:
+5. Comprueba el registro en MySQL:
 
    ```sql
    SELECT ticket_id, evento_nombre, titular, total, estado, fecha_emision
@@ -64,7 +78,8 @@ Todas las llamadas requieren un JWT válido.
    ORDER BY fecha_emision DESC;
    ```
 
-5. Prueba `tipoOperacion=RESERVAR` y confirma que el endpoint de envío la rechace.
+6. Prueba `tipoOperacion=RESERVAR` y confirma que el endpoint de envío la rechace
+   mientras siga reservada.
 
 El consumidor confirma el mensaje solo después de persistirlo. Si el guardado
 falla, lo devuelve a la cola para reintento. El identificador del ticket es la

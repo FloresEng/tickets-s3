@@ -220,7 +220,7 @@ public class TicketController {
         }   
 
         
-        // Modificar los datos de un ticket y actualizar sus archivos
+        // Al pasar una reserva a vendida, regenera el PDF antes del envío manual de la boleta.
         @PutMapping("/{id}")
         public ResponseEntity<Ticket> actualizarTicket(
                 @PathVariable Long id,
