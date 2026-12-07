@@ -22,7 +22,9 @@ public class BoletaProducerService {
     /**
      * Convierte el ticket en un resumen y lo publica en la cola configurada.
      */
-    public void publicarBoleta(Ticket ticket) {
-        rabbitTemplate.convertAndSend(queueName, BoletaMessage.desdeTicket(ticket));
+    public BoletaMessage publicarBoleta(Ticket ticket) {
+        BoletaMessage boleta = BoletaMessage.desdeTicket(ticket);
+        rabbitTemplate.convertAndSend(queueName, boleta);
+        return boleta;
     }
 }

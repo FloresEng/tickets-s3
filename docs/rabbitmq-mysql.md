@@ -7,11 +7,10 @@ boletas. En Docker Compose, MySQL corre en un contenedor separado, con volumen
 persistente; RabbitMQ corre en otro contenedor y conserva sus datos en el volumen
 `rabbitmq_data`.
 
-Al emitir una compra (`COMPRAR`), la aplicación genera el ticket y su PDF, y
-publica el resumen en la cola durable `boletas.compra`. El endpoint
-`POST /api/boletas/consumir` lee un mensaje, lo guarda en la tabla
-`boletas_compra` de la misma base MySQL y confirma el mensaje después de guardar.
-Las reservas (`RESERVAR`) no producen boletas.
+Al emitir una compra (`COMPRAR`), la aplicación genera el ticket y su PDF, pero
+no publica el resumen automáticamente. Un endpoint separado encola la boleta y
+otro endpoint la consume y guarda en la tabla `boletas_compra` de la misma base
+MySQL. Las reservas (`RESERVAR`) no pueden generar una boleta de compra.
 
 ## Configuración
 
@@ -50,11 +49,14 @@ Todas las llamadas requieren un JWT válido.
 
 1. Envía `POST http://localhost:8082/api/tickets/generar` con
    `eventoId`, `usuarioId`, `titular`, `precio` y `tipoOperacion=COMPRAR`.
-   Usa `x-www-form-urlencoded` o parámetros de consulta. Si se genera el PDF,
-   el resumen se publica en RabbitMQ.
-2. Envía `POST http://localhost:8082/api/boletas/consumir`, sin cuerpo.
+   Usa `x-www-form-urlencoded` o parámetros de consulta. La respuesta incluye
+   el ID del ticket generado.
+2. Envía `POST http://localhost:8082/api/boletas/enviar/{ticketId}`, usando el
+   ID recibido en el paso anterior. Responde `202 Accepted` con el resumen
+   encolado. Este endpoint solo acepta tickets vendidos.
+3. Envía `POST http://localhost:8082/api/boletas/guardar`, sin cuerpo.
    Responde `200` con la boleta guardada o `204 No Content` si la cola está vacía.
-3. Comprueba el registro en MySQL:
+4. Comprueba el registro en MySQL:
 
    ```sql
    SELECT ticket_id, evento_nombre, titular, total, estado, fecha_emision
@@ -62,7 +64,7 @@ Todas las llamadas requieren un JWT válido.
    ORDER BY fecha_emision DESC;
    ```
 
-4. Prueba `tipoOperacion=RESERVAR` y confirma que no se publique una boleta.
+5. Prueba `tipoOperacion=RESERVAR` y confirma que el endpoint de envío la rechace.
 
 El consumidor confirma el mensaje solo después de persistirlo. Si el guardado
 falla, lo devuelve a la cola para reintento. El identificador del ticket es la

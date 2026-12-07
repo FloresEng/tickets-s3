@@ -6,7 +6,6 @@ import com.duoc.tickets_s3.model.Ticket;
 import com.duoc.tickets_s3.repository.EventoRepository;
 import com.duoc.tickets_s3.repository.TicketRepository;
 import com.duoc.tickets_s3.service.PdfService;
-import com.duoc.tickets_s3.service.BoletaProducerService;
 import com.duoc.tickets_s3.service.StorageService;
 import com.duoc.tickets_s3.service.ZipService;
 import com.duoc.tickets_s3.dto.ActualizarTicket;
@@ -32,7 +31,6 @@ public class TicketController {
     private final TicketRepository ticketRepository;
     private final EventoRepository eventoRepository;
     private final PdfService pdfService;
-    private final BoletaProducerService boletaProducerService;
     private final StorageService storageService;
     private final ZipService zipService;
 
@@ -40,14 +38,12 @@ public class TicketController {
             TicketRepository ticketRepository,
             EventoRepository eventoRepository,
             PdfService pdfService,
-            BoletaProducerService boletaProducerService,
             StorageService storageService,
             ZipService zipService) {
 
         this.ticketRepository = ticketRepository;
         this.eventoRepository = eventoRepository;
         this.pdfService = pdfService;
-        this.boletaProducerService = boletaProducerService;
         this.storageService = storageService;
         this.zipService = zipService;
     }
@@ -94,10 +90,6 @@ public class TicketController {
                 byte[] pdfBytes = pdfService.generarTicketPdf(ticket);
 
                 storageService.guardarEnEfs(nombreArchivo, pdfBytes);
-
-                if (operacion.equals("COMPRAR")) {
-                        boletaProducerService.publicarBoleta(ticket);
-                }
 
                 return ResponseEntity.status(HttpStatus.CREATED).body(ticket);
 
