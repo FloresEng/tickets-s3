@@ -30,10 +30,10 @@ No uses las credenciales `guest` en EC2 y no subas `.env` a Git. La configuraci�
 actual utiliza el MySQL del servicio `mysql` de Docker Compose. Este contenedor
 separado es el que persiste los datos mediante el volumen `mysql_data`.
 
-Al iniciar la aplicación, Spring AMQP crea las dos colas durables si aún no
-existen: `RABBITMQ_QUEUE` para las boletas y `RABBITMQ_ERROR_QUEUE` para los
-mensajes que no se pudieron publicar en la cola principal. El workflow de
-despliegue espera y verifica ambas colas antes de finalizar. El productor usa
+Al iniciar la aplicación, `RabbitQueueInitializer` fuerza a Spring AMQP a crear
+las dos colas durables si aún no existen: `RABBITMQ_QUEUE` para las boletas y
+`RABBITMQ_ERROR_QUEUE` para los mensajes que no se pudieron publicar en la cola
+principal. El workflow de despliegue espera y verifica ambas colas antes de finalizar. El productor usa
 confirmaciones del broker y mensajes retornados para detectar una cola principal
 inexistente o un rechazo de publicación; luego intenta publicar el comprobante
 en la cola de errores. Si RabbitMQ no está disponible, tampoco podrá entregar el
