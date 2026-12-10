@@ -8,9 +8,11 @@ persistente; RabbitMQ corre en otro contenedor y conserva sus datos en el volume
 `rabbitmq_data`.
 
 Al emitir una compra (`COMPRAR`), la aplicación genera el ticket y su PDF, pero
-no publica el resumen automáticamente. Un endpoint separado encola la boleta y
-otro endpoint la consume y guarda en la tabla `boletas_compra` de la misma base
-MySQL. Las reservas (`RESERVAR`) no pueden generar una boleta de compra.
+publica el comprobante automáticamente en RabbitMQ. Cuando una reserva pasa a
+`VENDIDO`, también se publica su comprobante. Las reservas (`RESERVAR`) no
+generan una boleta hasta que se venden. Un endpoint permite reintentar o publicar
+manualmente un comprobante vendido y otro endpoint consume los mensajes y los
+guarda en la tabla `boletas_compra` de la misma base MySQL.
 
 ## Configuración
 
@@ -21,11 +23,21 @@ El `.env` local debe contener las variables existentes de MySQL (`DB_USER`,
 RABBITMQ_USERNAME=<usuario-rabbitmq>
 RABBITMQ_PASSWORD=<contraseña-segura>
 RABBITMQ_QUEUE=boletas.compra
+RABBITMQ_ERROR_QUEUE=boletas.error
 ```
 
 No uses las credenciales `guest` en EC2 y no subas `.env` a Git. La configuración
 actual utiliza el MySQL del servicio `mysql` de Docker Compose. Este contenedor
 separado es el que persiste los datos mediante el volumen `mysql_data`.
+
+Al iniciar la aplicación, Spring AMQP crea las dos colas durables si aún no
+existen: `RABBITMQ_QUEUE` para las boletas y `RABBITMQ_ERROR_QUEUE` para los
+mensajes que no se pudieron publicar en la cola principal. El workflow de
+despliegue espera y verifica ambas colas antes de finalizar. El productor usa
+confirmaciones del broker y mensajes retornados para detectar una cola principal
+inexistente o un rechazo de publicación; luego intenta publicar el comprobante
+en la cola de errores. Si RabbitMQ no está disponible, tampoco podrá entregar el
+mensaje a la cola de errores y el endpoint reportará el error.
 
 Inicia los servicios desde la raíz:
 
@@ -50,7 +62,7 @@ Todas las llamadas requieren un JWT válido.
 1. Envía `POST http://localhost:8082/api/tickets/generar` con
    `eventoId`, `usuarioId`, `titular`, `precio` y `tipoOperacion=RESERVAR`.
    Usa `x-www-form-urlencoded` o parámetros de consulta. La respuesta incluye
-   el ID del ticket reservado.
+   el ID del ticket reservado y todavía no genera un comprobante.
 2. Cambia la reserva a venta con `PUT http://localhost:8082/api/tickets/{id}`
    y este cuerpo JSON:
 
@@ -63,11 +75,20 @@ Todas las llamadas requieren un JWT válido.
    ```
 
    El endpoint guarda el estado y regenera el PDF del ticket con los datos
-   actualizados. También puedes iniciar el flujo generando directamente con
-   `tipoOperacion=COMPRAR`.
+   actualizados y publica automáticamente el comprobante en RabbitMQ. También
+   puedes iniciar el flujo generando directamente con `tipoOperacion=COMPRAR`,
+   lo que publica el comprobante automáticamente.
 3. Envía `POST http://localhost:8082/api/boletas/enviar/{ticketId}`, usando el
-   ID del ticket vendido. Responde `202 Accepted` con el resumen encolado. Este
-   endpoint solo acepta tickets vendidos.
+   ID del ticket vendido, solo si necesitas reintentar una publicación o
+   enviarla manualmente. Responde `202 Accepted` con el resumen encolado. Este
+   endpoint solo acepta tickets vendidos. Si la cola primaria está mal
+   configurada o RabbitMQ devuelve un rechazo, el productor intenta guardar ese
+   mensaje en `boletas.error`. Para probar el fallback manteniendo RabbitMQ
+   disponible, elimina `boletas.compra` desde la consola de administración
+   mientras la aplicación sigue activa y envía el comprobante: el broker
+   devuelve el mensaje no enrutado y el productor lo publica en `boletas.error`.
+   Si se detiene el broker completo, ambos envíos fallan y la API reporta el
+   error, sin responder como si el mensaje se hubiera guardado.
 4. Envía `POST http://localhost:8082/api/boletas/guardar`, sin cuerpo.
    Responde `200` con la boleta guardada o `204 No Content` si la cola está vacía.
 5. Comprueba el registro en MySQL:
@@ -86,9 +107,16 @@ falla, lo devuelve a la cola para reintento. El identificador del ticket es la
 clave primaria de `boletas_compra`, por lo que un reintento actualiza la misma
 boleta en lugar de duplicarla.
 
+## Autorización
+
+Spring Security exige el rol `ADMIN` en todos los endpoints, excepto las rutas
+`GET /api/tickets/descargar/**`, que aceptan `USER` o `ADMIN`. El JWT de Azure AD
+B2C debe incluir el rol como `extension_role`, `role` o `roles`.
+
 ## Métodos principales
 
 - `BoletaProducerService.publicarBoleta`: serializa y publica el resumen.
+- `RabbitMqConfig`: declara ambas colas durables al iniciar la aplicación.
 - `BoletaConsumerService.consumirYGuardar`: obtiene un mensaje, lo persiste y
   confirma o reencola según el resultado.
 - `BoletaCompra.desdeMensaje`: mapea el mensaje a la entidad JPA.

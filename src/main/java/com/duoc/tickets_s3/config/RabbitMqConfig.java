@@ -21,6 +21,11 @@ public class RabbitMqConfig {
         return new Queue(queueName, true);
     }
 
+    @Bean
+    public Queue boletasErrorQueue(@Value("${app.rabbitmq.error-queue}") String queueName) {
+        return new Queue(queueName, true);
+    }
+
     /**
      * Configura la conversión de mensajes RabbitMQ a JSON.
      */

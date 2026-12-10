@@ -30,11 +30,9 @@ public class SecurityConfig {
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(authorize -> authorize
-                // Solo ADMIN puede borrar tickets y ver estadísticas
-                .requestMatchers(HttpMethod.DELETE, "/api/tickets/**").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.GET, "/api/tickets/stats/**").hasRole("ADMIN")
-                // El resto de los endpoints: cualquier usuario autenticado (ADMIN o USER)
-                .anyRequest().authenticated())
+                .requestMatchers(HttpMethod.GET, "/api/tickets/descargar/**")
+                    .hasAnyRole("ADMIN", "USER")
+                .anyRequest().hasRole("ADMIN"))
             .oauth2ResourceServer(oauth2 -> oauth2
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
 

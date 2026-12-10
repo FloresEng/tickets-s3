@@ -53,3 +53,19 @@ jobs:
             docker compose pull
             docker compose down
             docker compose up -d
+            for attempt in $(seq 1 30); do
+              if docker compose exec -T app printenv RABBITMQ_QUEUE >/dev/null 2>&1; then
+                primary_queue=$(docker compose exec -T app printenv RABBITMQ_QUEUE)
+                error_queue=$(docker compose exec -T app printenv RABBITMQ_ERROR_QUEUE)
+                queues=$(docker compose exec -T rabbitmq rabbitmqctl list_queues name)
+                if printf '%s\n' "$queues" | grep -Fxq "$primary_queue" &&
+                   printf '%s\n' "$queues" | grep -Fxq "$error_queue"; then
+                  echo "RabbitMQ queues provisioned: $primary_queue, $error_queue"
+                  exit 0
+                fi
+              fi
+              sleep 2
+            done
+            docker compose logs app rabbitmq
+            echo "RabbitMQ queues were not provisioned by the application"
+            exit 1

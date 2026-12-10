@@ -5,6 +5,7 @@ import com.duoc.tickets_s3.model.Evento;
 import com.duoc.tickets_s3.model.Ticket;
 import com.duoc.tickets_s3.repository.EventoRepository;
 import com.duoc.tickets_s3.repository.TicketRepository;
+import com.duoc.tickets_s3.service.BoletaProducerService;
 import com.duoc.tickets_s3.service.PdfService;
 import com.duoc.tickets_s3.service.StorageService;
 import com.duoc.tickets_s3.service.ZipService;
@@ -33,19 +34,22 @@ public class TicketController {
     private final PdfService pdfService;
     private final StorageService storageService;
     private final ZipService zipService;
+    private final BoletaProducerService boletaProducerService;
 
     public TicketController(
             TicketRepository ticketRepository,
             EventoRepository eventoRepository,
             PdfService pdfService,
             StorageService storageService,
-            ZipService zipService) {
+            ZipService zipService,
+            BoletaProducerService boletaProducerService) {
 
         this.ticketRepository = ticketRepository;
         this.eventoRepository = eventoRepository;
         this.pdfService = pdfService;
         this.storageService = storageService;
         this.zipService = zipService;
+        this.boletaProducerService = boletaProducerService;
     }
 
     // Generar ticket y guardar PDF temporalmente en EFS
@@ -91,7 +95,9 @@ public class TicketController {
 
                 storageService.guardarEnEfs(nombreArchivo, pdfBytes);
 
-                return ResponseEntity.status(HttpStatus.CREATED).body(ticket);
+                if (operacion.equals("COMPRAR")) {
+                        boletaProducerService.publicarBoleta(ticket);
+                }
 
         } catch (IOException e) {
                 ticketRepository.delete(ticket);
@@ -101,6 +107,8 @@ public class TicketController {
                         "Error al generar o guardar el PDF en EFS",
                         e);
         }
+
+        return ResponseEntity.status(HttpStatus.CREATED).body(ticket);
         }
 
 
@@ -220,7 +228,7 @@ public class TicketController {
         }   
 
         
-        // Al pasar una reserva a vendida, regenera el PDF antes del envío manual de la boleta.
+        // Al pasar una reserva a vendida, regenera el PDF y publica su comprobante.
         @PutMapping("/{id}")
         public ResponseEntity<Ticket> actualizarTicket(
                 @PathVariable Long id,
@@ -230,6 +238,8 @@ public class TicketController {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Ticket no encontrado"));
+
+        boolean estabaVendido = "VENDIDO".equalsIgnoreCase(ticket.getEstado());
 
         // Validar los datos recibidos
         if (request.titular() == null || request.titular().isBlank()) {
@@ -279,6 +289,10 @@ public class TicketController {
                         ticket.getUsuarioId(),
                         nombreArchivo,
                         archivo);
+                }
+
+                if (!estabaVendido && "VENDIDO".equals(ticket.getEstado())) {
+                        boletaProducerService.publicarBoleta(ticket);
                 }
 
                 return ResponseEntity.ok(ticket);
