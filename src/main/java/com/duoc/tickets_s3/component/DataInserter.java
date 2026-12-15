@@ -20,22 +20,26 @@ public class DataInserter implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
+        asegurarEvento("A Perfect Circle", LocalDate.of(2026, 11, 29), 64000.0);
+        asegurarEvento("Los Tres", LocalDate.of(2026, 11, 14), 32000.0);
 
-        if (eventoRepository.count() == 0) {
+        System.out.println(">>> Eventos disponibles verificados correctamente.");
+    }
 
-            Evento evento1 = new Evento();
-            evento1.setNombre("A Perfect Circle");
-            evento1.setFecha(LocalDate.of(2026, 11, 29));
-            evento1.setPrecio(64000.0);
-            eventoRepository.save(evento1);
+    private void asegurarEvento(String nombre, LocalDate fecha, double precioPredeterminado) {
+        Evento evento = eventoRepository.findByNombre(nombre).orElseGet(() -> {
+            Evento nuevoEvento = new Evento();
+            nuevoEvento.setNombre(nombre);
+            nuevoEvento.setFecha(fecha);
+            nuevoEvento.setPrecio(precioPredeterminado);
+            return nuevoEvento;
+        });
 
-            Evento evento2 = new Evento();
-            evento2.setNombre("Los Tres");
-            evento2.setFecha(LocalDate.of(2026, 11, 14));
-            evento2.setPrecio(55000.0);
-            eventoRepository.save(evento2);
-
-            System.out.println(">>> Eventos disponibles cargados correctamente.");
+        if (evento.getId() == null
+                || evento.getPrecio() == null
+                || evento.getPrecio() <= 0) {
+            evento.setPrecio(precioPredeterminado);
+            eventoRepository.save(evento);
         }
     }
 }
