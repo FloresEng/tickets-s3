@@ -62,7 +62,9 @@ docker compose ps
 ```
 
 El backend queda en `http://localhost:8082` y el BFF en
-`http://localhost:8083`. El BFF declara las colas durables al iniciar. La tabla
+`http://localhost:8083`. Al iniciar, el BFF fuerza la declaración y verifica
+las tres colas durables; si alguna falta o RabbitMQ no está disponible, el
+arranque falla explícitamente para que Docker lo reinicie. La tabla
 `boletas_compra` se administra mediante JPA (`spring.jpa.hibernate.ddl-auto`)
 en la base `tickets_db`.
 

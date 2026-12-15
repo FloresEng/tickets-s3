@@ -64,12 +64,13 @@ jobs:
             docker compose pull
             docker compose down
             docker compose up -d
-            for attempt in $(seq 1 30); do
-              if docker compose exec -T mensajeria-bff printenv RABBITMQ_QUEUE >/dev/null 2>&1; then
+            for attempt in $(seq 1 60); do
+              if docker compose exec -T rabbitmq rabbitmq-diagnostics -q ping >/dev/null 2>&1 &&
+                 docker compose exec -T mensajeria-bff printenv RABBITMQ_QUEUE >/dev/null 2>&1; then
                 primary_queue=$(docker compose exec -T mensajeria-bff printenv RABBITMQ_QUEUE)
                 retry_queue=$(docker compose exec -T mensajeria-bff printenv RABBITMQ_RETRY_QUEUE)
                 dead_letter_queue=$(docker compose exec -T mensajeria-bff printenv RABBITMQ_DLQ)
-                queues=$(docker compose exec -T rabbitmq rabbitmqctl list_queues name)
+                queues=$(docker compose exec -T rabbitmq rabbitmqctl list_queues name 2>/dev/null)
                 if printf '%s\n' "$queues" | grep -Fxq "$primary_queue" &&
                    printf '%s\n' "$queues" | grep -Fxq "$retry_queue" &&
                    printf '%s\n' "$queues" | grep -Fxq "$dead_letter_queue"; then
@@ -77,8 +78,9 @@ jobs:
                   exit 0
                 fi
               fi
-              sleep 2
+              sleep 5
             done
-            docker compose logs mensajeria-bff rabbitmq
-            echo "RabbitMQ queues were not provisioned by the messaging BFF"
+            docker compose ps -a
+            docker compose logs --tail=200 mensajeria-bff rabbitmq
+            echo "RabbitMQ did not become ready with the three required queues within 5 minutes"
             exit 1

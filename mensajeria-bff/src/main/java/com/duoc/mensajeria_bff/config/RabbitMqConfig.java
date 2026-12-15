@@ -8,6 +8,7 @@ import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -20,6 +21,23 @@ public class RabbitMqConfig {
     @Bean
     public RabbitAdmin rabbitAdmin(ConnectionFactory connectionFactory) {
         return new RabbitAdmin(connectionFactory);
+    }
+
+    @Bean
+    public ApplicationRunner declareAndVerifyQueues(
+            RabbitAdmin rabbitAdmin,
+            @Value("${app.rabbitmq.queue}") String queueName,
+            @Value("${app.rabbitmq.retry-queue}") String retryQueueName,
+            @Value("${app.rabbitmq.dead-letter-queue}") String deadLetterQueueName) {
+        return args -> {
+            rabbitAdmin.initialize();
+            for (String name : new String[]{queueName, retryQueueName, deadLetterQueueName}) {
+                if (rabbitAdmin.getQueueProperties(name) == null) {
+                    throw new IllegalStateException(
+                            "RabbitMQ no declaró la cola configurada: " + name);
+                }
+            }
+        };
     }
 
     @Bean
