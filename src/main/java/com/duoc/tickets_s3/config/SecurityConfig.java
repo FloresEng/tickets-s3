@@ -32,6 +32,12 @@ public class SecurityConfig {
             .authorizeHttpRequests(authorize -> authorize
                 .requestMatchers(HttpMethod.GET, "/api/tickets/descargar/**")
                     .hasAnyRole("ADMIN", "USER")
+                .requestMatchers(HttpMethod.GET, "/api/eventos")
+                    .hasAnyRole("ADMIN", "USER")
+                .requestMatchers(HttpMethod.POST, "/api/tickets/generar")
+                    .hasAnyRole("ADMIN", "USER")
+                .requestMatchers(HttpMethod.POST, "/api/boletas/guardar")
+                    .hasRole("ADMIN")
                 .anyRequest().hasRole("ADMIN"))
             .oauth2ResourceServer(oauth2 -> oauth2
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));

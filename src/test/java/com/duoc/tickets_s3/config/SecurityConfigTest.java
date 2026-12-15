@@ -3,7 +3,6 @@ package com.duoc.tickets_s3.config;
 import com.duoc.tickets_s3.repository.EventoRepository;
 import com.duoc.tickets_s3.repository.TicketRepository;
 import com.duoc.tickets_s3.service.PdfService;
-import com.duoc.tickets_s3.service.BoletaProducerService;
 import com.duoc.tickets_s3.service.StorageService;
 import com.duoc.tickets_s3.service.ZipService;
 import org.junit.jupiter.api.Test;
@@ -39,9 +38,6 @@ class SecurityConfigTest {
 
     @MockBean
     private ZipService zipService;
-
-    @MockBean
-    private BoletaProducerService boletaProducerService;
 
     @Test
     void usuarioPuedeUsarElEndpointDeDescarga() throws Exception {

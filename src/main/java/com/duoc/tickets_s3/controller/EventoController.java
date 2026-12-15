@@ -2,8 +2,9 @@
 package com.duoc.tickets_s3.controller;
 
 import com.duoc.tickets_s3.model.Evento;
-import com.duoc.tickets_s3.repository.EventoRepository;
-
+import com.duoc.tickets_s3.dto.CrearEventoRequest;
+import com.duoc.tickets_s3.service.EventoService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -13,18 +14,19 @@ import java.util.List;
 @RequestMapping("/api/eventos")
 public class EventoController {
 
-    private final EventoRepository eventoRepository;
+    private final EventoService eventoService;
 
-    public EventoController(EventoRepository eventoRepository) {
-        this.eventoRepository = eventoRepository;
+    public EventoController(EventoService eventoService) {
+        this.eventoService = eventoService;
     }
 
-    // Listar todos los eventos disponibles
     @GetMapping
     public ResponseEntity<List<Evento>> obtenerEventos() {
+        return ResponseEntity.ok(eventoService.obtenerEventos());
+    }
 
-        List<Evento> eventos = eventoRepository.findAll();
-
-        return ResponseEntity.ok(eventos);
+    @PostMapping
+    public ResponseEntity<Evento> crearEvento(@RequestBody CrearEventoRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(eventoService.crearEvento(request));
     }
 }

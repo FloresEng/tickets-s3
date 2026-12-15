@@ -19,4 +19,7 @@ public class Evento {
 
     @Column(name = "fecha")
     private LocalDate fecha;
+
+    @Column(name = "precio", nullable = false)
+    private Double precio;
 }

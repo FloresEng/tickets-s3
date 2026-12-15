@@ -21,6 +21,9 @@ jobs:
       - name: Ejecutar pruebas automatizadas
         run: mvn test
 
+      - name: Ejecutar pruebas del BFF
+        run: mvn -f mensajeria-bff/pom.xml test
+
       - name: Construir JAR
         run: mvn clean package
 
@@ -34,8 +37,16 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
+          file: ./dockerfile
           push: true
           tags: floreseng/tickets-s3:latest
+
+      - name: Build and push messaging BFF image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./mensajeria-bff
+          push: true
+          tags: floreseng/mensajeria-bff:latest
 
   deploy:
     needs: build-and-push
@@ -54,18 +65,20 @@ jobs:
             docker compose down
             docker compose up -d
             for attempt in $(seq 1 30); do
-              if docker compose exec -T app printenv RABBITMQ_QUEUE >/dev/null 2>&1; then
-                primary_queue=$(docker compose exec -T app printenv RABBITMQ_QUEUE)
-                error_queue=$(docker compose exec -T app printenv RABBITMQ_ERROR_QUEUE)
+              if docker compose exec -T mensajeria-bff printenv RABBITMQ_QUEUE >/dev/null 2>&1; then
+                primary_queue=$(docker compose exec -T mensajeria-bff printenv RABBITMQ_QUEUE)
+                retry_queue=$(docker compose exec -T mensajeria-bff printenv RABBITMQ_RETRY_QUEUE)
+                dead_letter_queue=$(docker compose exec -T mensajeria-bff printenv RABBITMQ_DLQ)
                 queues=$(docker compose exec -T rabbitmq rabbitmqctl list_queues name)
                 if printf '%s\n' "$queues" | grep -Fxq "$primary_queue" &&
-                   printf '%s\n' "$queues" | grep -Fxq "$error_queue"; then
-                  echo "RabbitMQ queues provisioned: $primary_queue, $error_queue"
+                   printf '%s\n' "$queues" | grep -Fxq "$retry_queue" &&
+                   printf '%s\n' "$queues" | grep -Fxq "$dead_letter_queue"; then
+                  echo "RabbitMQ queues provisioned: $primary_queue, $retry_queue, $dead_letter_queue"
                   exit 0
                 fi
               fi
               sleep 2
             done
-            docker compose logs app rabbitmq
-            echo "RabbitMQ queues were not provisioned by the application"
+            docker compose logs mensajeria-bff rabbitmq
+            echo "RabbitMQ queues were not provisioned by the messaging BFF"
             exit 1

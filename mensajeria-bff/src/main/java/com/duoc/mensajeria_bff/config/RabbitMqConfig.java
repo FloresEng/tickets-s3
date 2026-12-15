@@ -1,4 +1,4 @@
-package com.duoc.tickets_s3.config;
+package com.duoc.mensajeria_bff.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.amqp.core.Queue;
@@ -11,6 +11,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.Map;
+
 @Configuration
 @EnableRabbit
 public class RabbitMqConfig {
@@ -20,22 +22,26 @@ public class RabbitMqConfig {
         return new RabbitAdmin(connectionFactory);
     }
 
-    /**
-     * Declara la cola durable donde se publican las boletas de compra.
-     */
     @Bean
     public Queue boletasQueue(@Value("${app.rabbitmq.queue}") String queueName) {
         return new Queue(queueName, true);
     }
 
     @Bean
-    public Queue boletasErrorQueue(@Value("${app.rabbitmq.error-queue}") String queueName) {
-        return new Queue(queueName, true);
+    public Queue boletasRetryQueue(
+            @Value("${app.rabbitmq.retry-queue}") String retryQueueName,
+            @Value("${app.rabbitmq.queue}") String queueName) {
+        return new Queue(retryQueueName, true, false, false, Map.of(
+                "x-dead-letter-exchange", "",
+                "x-dead-letter-routing-key", queueName));
     }
 
-    /**
-     * Configura la conversión de mensajes RabbitMQ a JSON.
-     */
+    @Bean
+    public Queue boletasDeadLetterQueue(
+            @Value("${app.rabbitmq.dead-letter-queue}") String deadLetterQueueName) {
+        return new Queue(deadLetterQueueName, true);
+    }
+
     @Bean
     public MessageConverter rabbitMessageConverter(ObjectMapper objectMapper) {
         return new Jackson2JsonMessageConverter(objectMapper);

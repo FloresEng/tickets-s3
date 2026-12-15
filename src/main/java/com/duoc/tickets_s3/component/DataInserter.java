@@ -26,11 +26,13 @@ public class DataInserter implements CommandLineRunner {
             Evento evento1 = new Evento();
             evento1.setNombre("A Perfect Circle");
             evento1.setFecha(LocalDate.of(2026, 11, 29));
+            evento1.setPrecio(64000.0);
             eventoRepository.save(evento1);
 
             Evento evento2 = new Evento();
             evento2.setNombre("Los Tres");
             evento2.setFecha(LocalDate.of(2026, 11, 14));
+            evento2.setPrecio(55000.0);
             eventoRepository.save(evento2);
 
             System.out.println(">>> Eventos disponibles cargados correctamente.");

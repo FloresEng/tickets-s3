@@ -1,79 +1,37 @@
 package com.duoc.tickets_s3.controller;
 
-import com.duoc.tickets_s3.model.Evento;
-import com.duoc.tickets_s3.model.Ticket;
-import com.duoc.tickets_s3.repository.TicketRepository;
-import com.duoc.tickets_s3.service.BoletaConsumerService;
-import com.duoc.tickets_s3.service.BoletaProducerService;
+import com.duoc.tickets_s3.dto.BoletaMessage;
+import com.duoc.tickets_s3.model.BoletaCompra;
+import com.duoc.tickets_s3.repository.BoletaCompraRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
-import java.util.Optional;
+import java.math.BigDecimal;
+import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class BoletaControllerTest {
 
-    private final TicketRepository ticketRepository = mock(TicketRepository.class);
-    private final BoletaProducerService producerService = mock(BoletaProducerService.class);
-    private final BoletaController controller = new BoletaController(
-            ticketRepository,
-            producerService,
-            mock(BoletaConsumerService.class));
+    private final BoletaCompraRepository boletaCompraRepository = mock(BoletaCompraRepository.class);
+    private final BoletaController controller = new BoletaController(boletaCompraRepository);
 
     @Test
-    void enviarBoletaPublicaUnTicketVendido() {
-        Ticket ticket = ticket("VENDIDO");
-        when(ticketRepository.findById(7L)).thenReturn(Optional.of(ticket));
+    void guardarBoletaPersisteElMensajeRecibido() {
+        BoletaMessage message = new BoletaMessage(
+                7L, 42L, "Festival", null, "usuario-1", "Ana",
+                new BigDecimal("12500"), "VENDIDO", Instant.now());
+        when(boletaCompraRepository.save(org.mockito.ArgumentMatchers.any(BoletaCompra.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
-        var response = controller.enviarBoleta(7L);
+        var response = controller.guardarBoleta(message);
 
-        assertEquals(HttpStatus.ACCEPTED, response.getStatusCode());
-        verify(producerService).publicarBoleta(ticket);
-    }
-
-    @Test
-    void enviarBoletaRechazaTicketsNoVendidos() {
-        when(ticketRepository.findById(7L)).thenReturn(Optional.of(ticket("RESERVADO")));
-
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
-                () -> controller.enviarBoleta(7L));
-
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        verify(producerService, never()).publicarBoleta(org.mockito.ArgumentMatchers.any());
-    }
-
-    @Test
-    void enviarBoletaDevuelveNoEncontradoSiNoExisteElTicket() {
-        when(ticketRepository.findById(7L)).thenReturn(Optional.empty());
-
-        ResponseStatusException exception = assertThrows(
-                ResponseStatusException.class,
-                () -> controller.enviarBoleta(7L));
-
-        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
-        verify(producerService, never()).publicarBoleta(org.mockito.ArgumentMatchers.any());
-    }
-
-    private Ticket ticket(String estado) {
-        Evento evento = new Evento();
-        evento.setId(42L);
-        evento.setNombre("Festival");
-
-        Ticket ticket = new Ticket();
-        ticket.setId(7L);
-        ticket.setEvento(evento);
-        ticket.setUsuarioId("usuario-1");
-        ticket.setTitular("Ana");
-        ticket.setPrecio(12500.0);
-        ticket.setEstado(estado);
-        return ticket;
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(message, response.getBody());
+        verify(boletaCompraRepository).save(org.mockito.ArgumentMatchers.argThat(
+                saved -> saved.getTicketId().equals(7L)
+                        && saved.getTotal().compareTo(new BigDecimal("12500")) == 0));
     }
 }

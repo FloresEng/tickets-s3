@@ -3,9 +3,9 @@ package com.duoc.tickets_s3.controller;
 
 import com.duoc.tickets_s3.model.Evento;
 import com.duoc.tickets_s3.model.Ticket;
+import com.duoc.tickets_s3.dto.ResumenCompra;
 import com.duoc.tickets_s3.repository.EventoRepository;
 import com.duoc.tickets_s3.repository.TicketRepository;
-import com.duoc.tickets_s3.service.BoletaProducerService;
 import com.duoc.tickets_s3.service.PdfService;
 import com.duoc.tickets_s3.service.StorageService;
 import com.duoc.tickets_s3.service.ZipService;
@@ -20,6 +20,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.File;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,34 +36,36 @@ public class TicketController {
     private final PdfService pdfService;
     private final StorageService storageService;
     private final ZipService zipService;
-    private final BoletaProducerService boletaProducerService;
 
     public TicketController(
             TicketRepository ticketRepository,
             EventoRepository eventoRepository,
             PdfService pdfService,
             StorageService storageService,
-            ZipService zipService,
-            BoletaProducerService boletaProducerService) {
+            ZipService zipService) {
 
         this.ticketRepository = ticketRepository;
         this.eventoRepository = eventoRepository;
         this.pdfService = pdfService;
         this.storageService = storageService;
         this.zipService = zipService;
-        this.boletaProducerService = boletaProducerService;
     }
 
     // Generar ticket y guardar PDF temporalmente en EFS
     @PostMapping("/generar")
-    public ResponseEntity<Ticket> generarTicket(
+    public ResponseEntity<ResumenCompra> generarTicket(
             @RequestParam Long eventoId,
             @RequestParam String usuarioId,
             @RequestParam String titular,
-            @RequestParam Double precio,
+            @RequestParam(defaultValue = "1") int cantidad,
             @RequestParam String tipoOperacion) {
 
-        // Validar tipo de operación
+        if (cantidad <= 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "La cantidad debe ser mayor que cero");
+        }
+
         String operacion = tipoOperacion.trim().toUpperCase();
 
         if (!operacion.equals("RESERVAR") && !operacion.equals("COMPRAR")) {
@@ -75,41 +79,49 @@ public class TicketController {
                         HttpStatus.NOT_FOUND,
                         "Evento no encontrado"));
 
-        Ticket ticket = new Ticket();
-        ticket.setEvento(evento);
-        ticket.setUsuarioId(usuarioId);
-        ticket.setTitular(titular);
-        ticket.setPrecio(precio);
+        if (evento.getPrecio() == null || !Double.isFinite(evento.getPrecio()) || evento.getPrecio() <= 0) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "El evento no tiene un precio válido");
+        }
+        if (usuarioId == null || usuarioId.isBlank() || titular == null || titular.isBlank()) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "El usuario y el titular son obligatorios");
+        }
 
-        // Asignar estado según la operación seleccionada
-        ticket.setEstado(operacion.equals("RESERVAR")
-                ? "RESERVADO"
-                : "VENDIDO");
-
-        ticket = ticketRepository.save(ticket);
+        List<Ticket> tickets = new ArrayList<>(cantidad);
+        String estado = operacion.equals("RESERVAR") ? "RESERVADO" : "VENDIDO";
 
         try {
-                String nombreArchivo = "ticket_" + ticket.getId() + ".pdf";
+                for (int i = 0; i < cantidad; i++) {
+                        Ticket ticket = new Ticket();
+                        ticket.setEvento(evento);
+                        ticket.setUsuarioId(usuarioId.trim());
+                        ticket.setTitular(titular.trim());
+                        ticket.setPrecio(evento.getPrecio());
+                        ticket.setEstado(estado);
+                        ticket = ticketRepository.save(ticket);
+                        tickets.add(ticket);
 
-                byte[] pdfBytes = pdfService.generarTicketPdf(ticket);
+                        String nombreArchivo = "ticket_" + ticket.getId() + ".pdf";
+                        byte[] pdfBytes = pdfService.generarTicketPdf(ticket);
+                        storageService.guardarEnEfs(nombreArchivo, pdfBytes);
 
-                storageService.guardarEnEfs(nombreArchivo, pdfBytes);
-
-                if (operacion.equals("COMPRAR")) {
-                        boletaProducerService.publicarBoleta(ticket);
                 }
-
         } catch (IOException e) {
-                ticketRepository.delete(ticket);
-
+                ticketRepository.deleteAll(tickets);
                 throw new ResponseStatusException(
                         HttpStatus.INTERNAL_SERVER_ERROR,
                         "Error al generar o guardar el PDF en EFS",
                         e);
         }
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(ticket);
-        }
+        BigDecimal precioUnitario = BigDecimal.valueOf(evento.getPrecio());
+        BigDecimal total = precioUnitario.multiply(BigDecimal.valueOf(cantidad));
+        ResumenCompra resumen = new ResumenCompra(evento, cantidad, precioUnitario, total, tickets);
+        return ResponseEntity.status(HttpStatus.CREATED).body(resumen);
+    }
 
 
     // Subir un ticket previamente generado a S3
@@ -228,7 +240,7 @@ public class TicketController {
         }   
 
         
-        // Al pasar una reserva a vendida, regenera el PDF y publica su comprobante.
+        // Al pasar una reserva a vendida, regenera el PDF; el BFF publica la boleta.
         @PutMapping("/{id}")
         public ResponseEntity<Ticket> actualizarTicket(
                 @PathVariable Long id,
@@ -238,8 +250,6 @@ public class TicketController {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Ticket no encontrado"));
-
-        boolean estabaVendido = "VENDIDO".equalsIgnoreCase(ticket.getEstado());
 
         // Validar los datos recibidos
         if (request.titular() == null || request.titular().isBlank()) {
@@ -291,10 +301,6 @@ public class TicketController {
                         archivo);
                 }
 
-                if (!estabaVendido && "VENDIDO".equals(ticket.getEstado())) {
-                        boletaProducerService.publicarBoleta(ticket);
-                }
-
                 return ResponseEntity.ok(ticket);
 
         } catch (IOException e) {
@@ -303,6 +309,15 @@ public class TicketController {
                         "Error al actualizar el PDF del ticket",
                         e);
         }
+        }
+
+        @GetMapping("/{id}")
+        public ResponseEntity<Ticket> obtenerTicket(@PathVariable Long id) {
+        Ticket ticket = ticketRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Ticket no encontrado"));
+        return ResponseEntity.ok(ticket);
         }
         
         // Eliminar un ticket y sus archivos asociados

@@ -5,7 +5,6 @@ import com.duoc.tickets_s3.model.Evento;
 import com.duoc.tickets_s3.model.Ticket;
 import com.duoc.tickets_s3.repository.EventoRepository;
 import com.duoc.tickets_s3.repository.TicketRepository;
-import com.duoc.tickets_s3.service.BoletaProducerService;
 import com.duoc.tickets_s3.service.PdfService;
 import com.duoc.tickets_s3.service.StorageService;
 import com.duoc.tickets_s3.service.ZipService;
@@ -15,28 +14,30 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.File;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TicketControllerTest {
 
     @Test
-    void generarCompraPublicaAutomaticamenteElComprobante() throws Exception {
+    void generarCompraCreaTicketsConElPrecioDelEvento() throws Exception {
         TicketRepository ticketRepository = mock(TicketRepository.class);
         EventoRepository eventoRepository = mock(EventoRepository.class);
         Evento evento = new Evento();
         evento.setId(42L);
         evento.setNombre("Festival");
+        evento.setPrecio(12500.0);
         when(eventoRepository.findById(42L)).thenReturn(Optional.of(evento));
+        AtomicLong ticketIds = new AtomicLong(6L);
         when(ticketRepository.save(any(Ticket.class))).thenAnswer(invocation -> {
             Ticket ticket = invocation.getArgument(0);
-            ticket.setId(7L);
+            ticket.setId(ticketIds.incrementAndGet());
             return ticket;
         });
 
@@ -45,28 +46,30 @@ class TicketControllerTest {
         StorageService storageService = mock(StorageService.class);
         when(storageService.guardarEnEfs(eq("ticket_7.pdf"), any(byte[].class)))
                 .thenReturn(new File("ticket_7.pdf"));
-        BoletaProducerService producerService = mock(BoletaProducerService.class);
         TicketController ticketController = new TicketController(
                 ticketRepository,
                 eventoRepository,
                 pdfService,
                 storageService,
-                mock(ZipService.class),
-                producerService);
+                mock(ZipService.class));
 
         var response = ticketController.generarTicket(
-                42L, "usuario-1", "Ana", 12500.0, "COMPRAR");
+                42L, "usuario-1", "Ana", 2, "COMPRAR");
 
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
-        verify(producerService).publicarBoleta(response.getBody());
+        assertEquals(2, response.getBody().cantidad());
+        assertEquals(25000.0, response.getBody().total().doubleValue());
+        assertEquals(2, response.getBody().tickets().size());
+        response.getBody().tickets().forEach(ticket -> assertEquals(12500.0, ticket.getPrecio()));
     }
 
     @Test
-    void generarReservaNoPublicaComprobante() throws Exception {
+    void generarReservaCreaElTicketConPrecioDelEvento() throws Exception {
         TicketRepository ticketRepository = mock(TicketRepository.class);
         EventoRepository eventoRepository = mock(EventoRepository.class);
         Evento evento = new Evento();
         evento.setId(42L);
+        evento.setPrecio(12500.0);
         when(eventoRepository.findById(42L)).thenReturn(Optional.of(evento));
         when(ticketRepository.save(any(Ticket.class))).thenAnswer(invocation -> {
             Ticket ticket = invocation.getArgument(0);
@@ -78,20 +81,33 @@ class TicketControllerTest {
         StorageService storageService = mock(StorageService.class);
         when(storageService.guardarEnEfs(eq("ticket_7.pdf"), any(byte[].class)))
                 .thenReturn(new File("ticket_7.pdf"));
-        BoletaProducerService producerService = mock(BoletaProducerService.class);
         TicketController ticketController = new TicketController(
                 ticketRepository,
                 eventoRepository,
                 pdfService,
                 storageService,
-                mock(ZipService.class),
-                producerService);
+                mock(ZipService.class));
 
         var response = ticketController.generarTicket(
-                42L, "usuario-1", "Ana", 12500.0, "RESERVAR");
+                42L, "usuario-1", "Ana", 1, "RESERVAR");
 
         assertEquals(HttpStatus.CREATED, response.getStatusCode());
-        verify(producerService, never()).publicarBoleta(any(Ticket.class));
+    }
+
+    @Test
+    void generarTicketRechazaCantidadCero() {
+        TicketController ticketController = new TicketController(
+                mock(TicketRepository.class),
+                mock(EventoRepository.class),
+                mock(PdfService.class),
+                mock(StorageService.class),
+                mock(ZipService.class));
+
+        ResponseStatusException exception = org.junit.jupiter.api.Assertions.assertThrows(
+                ResponseStatusException.class,
+                () -> ticketController.generarTicket(42L, "usuario-1", "Ana", 0, "COMPRAR"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
     }
 
     @Test
@@ -117,15 +133,12 @@ class TicketControllerTest {
         StorageService storageService = mock(StorageService.class);
         when(storageService.guardarEnEfs(eq("ticket_7.pdf"), any(byte[].class)))
                 .thenReturn(new File("ticket_7.pdf"));
-        BoletaProducerService producerService = mock(BoletaProducerService.class);
-
         TicketController ticketController = new TicketController(
                 ticketRepository,
                 mock(EventoRepository.class),
                 pdfService,
                 storageService,
-                mock(ZipService.class),
-                producerService);
+                mock(ZipService.class));
 
         var updateResponse = ticketController.actualizarTicket(
                 7L,
@@ -135,7 +148,6 @@ class TicketControllerTest {
         assertEquals("VENDIDO", updateResponse.getBody().getEstado());
         verify(pdfService).generarTicketPdf(ticket);
         verify(storageService).guardarEnEfs("ticket_7.pdf", new byte[]{1});
-        verify(producerService).publicarBoleta(ticket);
     }
 
     @Test
@@ -148,8 +160,7 @@ class TicketControllerTest {
                 mock(EventoRepository.class),
                 mock(PdfService.class),
                 mock(StorageService.class),
-                mock(ZipService.class),
-                mock(BoletaProducerService.class));
+                mock(ZipService.class));
 
         ResponseStatusException exception = org.junit.jupiter.api.Assertions.assertThrows(
                 ResponseStatusException.class,
