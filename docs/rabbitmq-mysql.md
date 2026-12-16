@@ -129,7 +129,6 @@ Content-Type: application/json
 
 {
   "titular": "Ana",
-  "precio": 12500,
   "estado": "VENDIDO"
 }
 ```

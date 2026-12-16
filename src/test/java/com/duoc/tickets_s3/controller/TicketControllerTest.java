@@ -142,10 +142,11 @@ class TicketControllerTest {
 
         var updateResponse = ticketController.actualizarTicket(
                 7L,
-                new ActualizarTicket("Ana", 12500.0, "VENDIDO"));
+                new ActualizarTicket("Ana", "VENDIDO"));
 
         assertEquals(HttpStatus.OK, updateResponse.getStatusCode());
         assertEquals("VENDIDO", updateResponse.getBody().getEstado());
+        assertEquals(12500.0, updateResponse.getBody().getPrecio());
         verify(pdfService).generarTicketPdf(ticket);
         verify(storageService).guardarEnEfs("ticket_7.pdf", new byte[]{1});
     }
@@ -166,7 +167,7 @@ class TicketControllerTest {
                 ResponseStatusException.class,
                 () -> ticketController.actualizarTicket(
                         7L,
-                        new ActualizarTicket("Ana", 12500.0, "VENDIDO")));
+                        new ActualizarTicket("Ana", "VENDIDO")));
 
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
     }

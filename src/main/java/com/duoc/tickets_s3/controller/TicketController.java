@@ -258,12 +258,6 @@ public class TicketController {
                         "El titular es obligatorio");
         }
 
-        if (request.precio() == null || request.precio() <= 0) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "El precio debe ser mayor que cero");
-        }
-
         if (request.estado() == null ||
                 (!request.estado().equalsIgnoreCase("RESERVADO")
                 && !request.estado().equalsIgnoreCase("VENDIDO"))) {
@@ -274,7 +268,6 @@ public class TicketController {
 
         // Actualizar los datos del ticket
         ticket.setTitular(request.titular().trim());
-        ticket.setPrecio(request.precio());
         ticket.setEstado(request.estado().trim().toUpperCase());
 
         ticket = ticketRepository.save(ticket);
